@@ -1155,11 +1155,11 @@ impl TaskMgr {
             return Reply::redraw_all();
         }
         match repriseapp::keys::form_input(&mut p.form, &ev, ctx) {
-            Some(form::Event::Cancel | form::Event::Pressed(selectcols::CANCEL)) => {
+            Some(form::Event::Cancel | form::Event::Pressed(form::CANCEL)) => {
                 self.pick = None;
                 Reply::redraw_all()
             }
-            Some(form::Event::Default | form::Event::Pressed(selectcols::OK)) => {
+            Some(form::Event::Default | form::Event::Pressed(form::OK)) => {
                 let picked = p.picked();
                 self.pick = None;
                 self.set_cols(self.pick_for, picked, ctx);

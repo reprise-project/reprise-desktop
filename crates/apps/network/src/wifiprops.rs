@@ -5,7 +5,7 @@
 use std::cell::Cell;
 
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W};
-use reprisekit::controls::form::{self, CHECK, Control, Form, Item};
+use reprisekit::controls::form::{self, CANCEL, CHECK, Control, Form, Item, OK};
 use reprisekit::raster::Rect;
 use reprisekit::textedit::TextEdit;
 use reprisekit::{kit_tr, tr};
@@ -126,8 +126,8 @@ impl WifiProps {
         items.extend([
             Item::check("auto", MARGIN, check_y, &tr!("wifiprops-auto"))
                 .checked(profile.autoconnect),
-            Item::push_button("ok", OK_X, btn_y, &kit_tr!("ok")).default(),
-            Item::push_button("cancel", CANCEL_X, btn_y, &kit_tr!("cancel")),
+            Item::push_button(OK, OK_X, btn_y, &kit_tr!("ok")).default(),
+            Item::push_button(CANCEL, CANCEL_X, btn_y, &kit_tr!("cancel")),
         ]);
         let mut form = Form::new(items);
         let top = btn_y - form::BAND_ABOVE;
@@ -192,8 +192,8 @@ impl WifiProps {
 
     fn sync_button(&mut self) {
         let valid = self.valid() && !self.saving;
-        let focused = self.form.focus() == self.form.index_of("ok");
-        self.form.set_enabled("ok", valid);
+        let focused = self.form.focus() == self.form.index_of(OK);
+        self.form.set_enabled(OK, valid);
         let remember = self.remember();
         for id in ["key_l", "key", "show"] {
             self.form.set_enabled(id, remember);
@@ -225,7 +225,7 @@ impl WifiProps {
                 self.sync_button();
                 Outcome::Redraw
             }
-            form::Event::Pressed("ok") | form::Event::Default => {
+            form::Event::Pressed(OK) | form::Event::Default => {
                 if !self.valid() || self.saving {
                     return Outcome::None;
                 }
@@ -246,7 +246,7 @@ impl WifiProps {
                     }),
                 }
             }
-            form::Event::Pressed("cancel") | form::Event::Cancel => Outcome::Cancel,
+            form::Event::Pressed(CANCEL) | form::Event::Cancel => Outcome::Cancel,
             form::Event::Redraw => Outcome::Redraw,
             _ => Outcome::None,
         }

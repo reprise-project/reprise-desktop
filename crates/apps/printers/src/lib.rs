@@ -1340,7 +1340,7 @@ mod tests {
         let u = ctx.forms().text;
         let page = &app.wizard.as_ref().unwrap().page;
         assert!(page.fit.scrolls(&page.form));
-        for id in [wizard::BACK, wizard::NEXT, wizard::CANCEL] {
+        for id in [wizard::BACK, wizard::NEXT, form::CANCEL] {
             let r = u.rect(page.form.item(id).unwrap().rect);
             assert!(r.bottom() <= 464, "{id} {r:?} inside the client");
         }
@@ -1358,7 +1358,7 @@ mod tests {
             let clip = page.fit.clip(&page.form);
             let i = page.form.focus().unwrap();
             let it = &page.form.items[i];
-            if ![wizard::BACK, wizard::NEXT, wizard::CANCEL].contains(&it.id) {
+            if ![wizard::BACK, wizard::NEXT, form::CANCEL].contains(&it.id) {
                 let r = page.form.focus_part_px().unwrap();
                 assert_eq!(clip.intersect(&r), r, "{} shows in the view", it.id);
             }

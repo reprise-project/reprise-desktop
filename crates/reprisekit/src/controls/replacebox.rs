@@ -21,7 +21,7 @@
 //! [`choice`] reads a form event as the button it stands for.
 
 use crate::classic::widgets::{BUTTON_H, LINE_H};
-use crate::controls::form::{self, Event, Form, Item};
+use crate::controls::form::{self, CANCEL, Event, Form, Item};
 use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
 use crate::text::{Cut, TextRenderer};
@@ -34,7 +34,6 @@ pub const ALL: &str = "all";
 pub const SAME: &str = "same";
 pub const KEEP_BOTH: &str = "keep_both";
 pub const NO: &str = "no";
-pub const CANCEL: &str = "cancel";
 
 /// One side of Confirm File Replace: the file already there or the one
 /// coming in.

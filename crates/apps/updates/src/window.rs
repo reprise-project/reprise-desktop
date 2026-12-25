@@ -209,7 +209,7 @@ impl Window {
             Item::new("programs", Rect::default(), Control::Blank),
             Item::new("restart", Rect::default(), Control::Blank),
             Item::new("act", Rect::default(), button(&tr!("install"), false, true)),
-            Item::new("close", Rect::default(), button(&kit_tr!("close"), true, false)),
+            Item::new(form::CLOSE, Rect::default(), button(&kit_tr!("close"), true, false)),
         ];
         let mut form = Form::new(items);
         form.set_focus(None);
@@ -273,7 +273,7 @@ impl Window {
             ("progress", Rect::new(MARGIN, PROGRESS_Y - c.progress_up(), wide, LINE_H)),
             ("check", Rect::new(MARGIN, btn_y, CHECK_W, BUTTON_H)),
             ("act", Rect::new(ACT_X - c.width, btn_y, ACT_W, BUTTON_H)),
-            ("close", Rect::new(CLOSE_X - c.width, btn_y, BUTTON_W, BUTTON_H)),
+            (form::CLOSE, Rect::new(CLOSE_X - c.width, btn_y, BUTTON_W, BUTTON_H)),
         ];
         for (id, r) in rects {
             if let Some(item) = self.form.item_mut(id) {
@@ -608,7 +608,7 @@ impl Window {
             form::Event::Pressed("act") | form::Event::Default => {
                 std::mem::replace(&mut self.act, Outcome::None)
             }
-            form::Event::Pressed("close") | form::Event::Cancel => Outcome::Close,
+            form::Event::Pressed(form::CLOSE) | form::Event::Cancel => Outcome::Close,
             form::Event::Changed(_) | form::Event::Redraw => Outcome::Redraw,
             _ => Outcome::None,
         }

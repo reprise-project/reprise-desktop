@@ -4,7 +4,7 @@
 use std::net::Ipv4Addr;
 
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W};
-use reprisekit::controls::form::{self, Form, Item};
+use reprisekit::controls::form::{self, CANCEL, Form, Item, OK};
 use reprisekit::raster::Rect;
 use reprisekit::{kit_tr, tr};
 
@@ -87,8 +87,8 @@ impl IpProps {
             field("dns1", DNS_Y, dns(0)),
             label("dns2_l", DNS_Y + row(1), &tr!("ipprops-dns2")),
             field("dns2", DNS_Y + row(1), dns(1)),
-            Item::push_button("ok", OK_X, BTN_Y, &kit_tr!("ok")).default(),
-            Item::push_button("cancel", CANCEL_X, BTN_Y, &kit_tr!("cancel")),
+            Item::push_button(OK, OK_X, BTN_Y, &kit_tr!("ok")).default(),
+            Item::push_button(CANCEL, CANCEL_X, BTN_Y, &kit_tr!("cancel")),
         ];
         let mut form = Form::new(items);
         let top = BTN_Y - form::BAND_ABOVE;
@@ -182,8 +182,8 @@ impl IpProps {
             self.form.set_enabled(id, own_dns);
         }
         let valid = self.typed().is_some() && !self.saving;
-        let focused = self.form.focus() == self.form.index_of("ok");
-        self.form.set_enabled("ok", valid);
+        let focused = self.form.focus() == self.form.index_of(OK);
+        self.form.set_enabled(OK, valid);
         // A greyed button is no tab stop, so the focus cannot stay on it.
         if focused && !valid {
             self.form.focus_edge(false);
@@ -196,7 +196,7 @@ impl IpProps {
                 self.sync();
                 Outcome::Redraw
             }
-            form::Event::Pressed("ok") | form::Event::Default => {
+            form::Event::Pressed(OK) | form::Event::Default => {
                 if self.saving {
                     return Outcome::None;
                 }
@@ -206,7 +206,7 @@ impl IpProps {
                     None => Outcome::None,
                 }
             }
-            form::Event::Pressed("cancel") | form::Event::Cancel => Outcome::Cancel,
+            form::Event::Pressed(CANCEL) | form::Event::Cancel => Outcome::Cancel,
             form::Event::Redraw => Outcome::Redraw,
             _ => Outcome::None,
         }

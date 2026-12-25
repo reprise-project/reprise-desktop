@@ -1,4 +1,5 @@
 use super::*;
+use reprisekit::controls::form;
 
 #[test]
 fn the_window_resizes_and_its_size_is_kept() {
@@ -236,7 +237,7 @@ fn at_200_percent_a_window_shorter_than_the_sheet_keeps_its_buttons_in_it() {
                     "{i:?}: {pg:?} (managed {managed}) ends above the window's bottom"
                 ),
             }
-            for id in [propsheet::OK, propsheet::CANCEL, propsheet::APPLY] {
+            for id in [form::OK, form::CANCEL, propsheet::APPLY] {
                 let b = app.sheet.open().rect(id).unwrap();
                 assert!(b.bottom() <= h, "{i:?}: {id} at {b:?} shows");
             }
@@ -396,8 +397,8 @@ fn at_200_percent_a_window_narrower_than_the_sheet_keeps_restore_defaults_clear_
                 continue;
             };
             seen += 1;
-            let [ok, cancel, apply] = [propsheet::OK, propsheet::CANCEL, propsheet::APPLY]
-                .map(|id| page.rect(id).unwrap());
+            let [ok, cancel, apply] =
+                [form::OK, form::CANCEL, propsheet::APPLY].map(|id| page.rect(id).unwrap());
             assert!(restore.right() < ok.x, "{i:?} {pg:?}: {restore:?} clear of OK at {ok:?}");
             assert!(
                 restore.x >= 0 && apply.right() <= w && cancel.x > ok.right(),

@@ -4,7 +4,7 @@
 use std::cell::Cell;
 
 use reprisekit::classic::widgets::{BUTTON_H, LINE_H};
-use reprisekit::controls::form::{self, CHECK, Control, Form, Item};
+use reprisekit::controls::form::{self, CANCEL, CHECK, Control, Form, Item};
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::{TextRenderer, escape_mnemonic};
 use reprisekit::textedit::{Limit, TextEdit};
@@ -117,7 +117,7 @@ impl VpnBox {
             Item::push_button("connect", CONNECT_X, btn_y, &tr!("netagent-connect"))
                 .enabled(false)
                 .default(),
-            Item::push_button("cancel", CANCEL_X, btn_y, &kit_tr!("cancel")),
+            Item::push_button(CANCEL, CANCEL_X, btn_y, &kit_tr!("cancel")),
         ]);
         let mut form = Form::new(items);
         form.band = Some(crate::wifi::band(btn_y));
@@ -169,7 +169,7 @@ impl VpnBox {
                 self.wipe();
                 Outcome::Connect(values)
             }
-            form::Event::Pressed("cancel") | form::Event::Cancel => Outcome::Cancel,
+            form::Event::Pressed(CANCEL) | form::Event::Cancel => Outcome::Cancel,
             form::Event::Redraw => Outcome::Redraw,
             _ => Outcome::None,
         }

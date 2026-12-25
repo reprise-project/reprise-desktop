@@ -61,8 +61,8 @@ pub fn child(id: WinId, units: TextUnits) -> Child {
 pub fn outcome(f: &mut Form, sample: &mut Sample, out: form::Event) -> Outcome {
     let family_only = f.item(fontdlg::SIZE).is_none();
     match out {
-        form::Event::Cancel | form::Event::Pressed(fontdlg::CANCEL) => Outcome::Cancel,
-        form::Event::Default | form::Event::Pressed(fontdlg::OK) => {
+        form::Event::Cancel | form::Event::Pressed(form::CANCEL) => Outcome::Cancel,
+        form::Event::Default | form::Event::Pressed(form::OK) => {
             let picked = match family_only {
                 true => fontdlg::family(f).is_some(),
                 false => fontdlg::pick(f).is_some(),
@@ -105,7 +105,7 @@ mod tests {
         let mut sample = Sample::new("Tahoma");
         let mut f = fontdlg::form(&families(), &pick("Tahoma"));
         f.show_edit_text(fontdlg::SIZE, "");
-        let ok = form::Event::Pressed(fontdlg::OK);
+        let ok = form::Event::Pressed(form::OK);
         assert_eq!(outcome(&mut f, &mut sample, ok), Outcome::BadSize);
         let mut only = fontdlg::family_form(&families(), "Tahoma");
         assert_eq!(outcome(&mut only, &mut sample, ok), Outcome::Accept);

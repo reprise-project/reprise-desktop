@@ -3,7 +3,7 @@
 
 use crate::access::{self, ROOT, Tree, accesskit::Role};
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
-use crate::controls::form::{self, Form, Item};
+use crate::controls::form::{self, CANCEL, Form, Item};
 use crate::copyart::{End, Flight, Graph, GraphLook, STRIP_H, Stage};
 use crate::look::Paint;
 use crate::look::widgets::{
@@ -15,7 +15,6 @@ use crate::text::{Align, TextRenderer};
 use crate::theme::{Color, TextUnits};
 
 pub const PAUSE: &str = "pause";
-pub const CANCEL: &str = "cancel";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Kind {

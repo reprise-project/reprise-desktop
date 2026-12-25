@@ -1,7 +1,7 @@
 //! Keep Files: who gets a deleted account's files, an administrator as root or another account.
 
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
-use reprisekit::controls::form::{self, Control, Form, Hit, Item, Part};
+use reprisekit::controls::form::{self, CANCEL, Control, Form, Hit, Item, OK, Part};
 use reprisekit::controls::listbox::ListBox;
 use reprisekit::pointer::{Click, DoubleClick};
 use reprisekit::raster::Rect;
@@ -12,8 +12,6 @@ use crate::acct::{Files, Op, User};
 pub const CLIENT: (i32, i32) = (360, 236);
 
 const WHO: &str = "who";
-const OK: &str = "ok";
-const CANCEL: &str = "cancel";
 
 const X: i32 = 12;
 const W: i32 = CLIENT.0 - 2 * X;

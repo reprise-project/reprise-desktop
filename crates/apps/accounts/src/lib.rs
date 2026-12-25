@@ -1778,13 +1778,13 @@ mod tests {
         let focused = app.users.form.focus().map(|i| app.users.form.items[i].id);
         assert_eq!(focused, Some(users::ADD), "Tab from the list reaches Add");
         app.users.list_focus = false;
-        app.users.form.focus_id(users::CLOSE);
+        app.users.form.focus_id(form::CLOSE);
         app.main_event(key(keysym::TAB), &mut ctx);
         assert!(app.users.list_focus, "Tab from Close reaches the list");
         app.main_event(key(keysym::ISO_LEFT_TAB), &mut ctx);
         assert!(!app.users.list_focus);
         let focused = app.users.form.focus().map(|i| app.users.form.items[i].id);
-        assert_eq!(focused, Some(users::CLOSE));
+        assert_eq!(focused, Some(form::CLOSE));
     }
 
     fn error_text(app: &AccountsApp) -> Option<String> {

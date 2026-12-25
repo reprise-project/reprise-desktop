@@ -3,7 +3,7 @@
 use repriseapp::fontdlg::{Outcome as FontOutcome, Sample, outcome};
 use repriseapp::oneshot::NoticeBox;
 use reprisekit::controls::fontdlg;
-use reprisekit::controls::form::{self, Control, Form, Item};
+use reprisekit::controls::form::{self, CANCEL, Control, Form, Item, OK};
 use reprisekit::controls::propsheet::{self, PropSheet};
 use reprisekit::controls::updown::UpDown;
 use reprisekit::raster::{Canvas, Rect};
@@ -192,7 +192,7 @@ impl Options {
             return;
         };
         match ev {
-            form::Event::Pressed("ok") | form::Event::Default if editing.valid() => {
+            form::Event::Pressed(OK) | form::Event::Default if editing.valid() => {
                 let profile = editing.profile();
                 match editing.at {
                     Some(i) => self.profiles[i] = profile,
@@ -202,7 +202,7 @@ impl Options {
                 self.show_profiles();
                 self.sheet.set_apply_enabled(self.dirty());
             }
-            form::Event::Pressed("cancel") | form::Event::Cancel => self.editing = None,
+            form::Event::Pressed(CANCEL) | form::Event::Cancel => self.editing = None,
             _ => editing.refresh(),
         }
     }
@@ -309,8 +309,8 @@ impl ProfileForm {
                 Item::edit("name", Rect::new(76, 12, 212, 21), &p.name, true),
                 Item::label("command_label", Rect::new(12, 46, 60, 13), &tr!("profile-command")),
                 Item::edit("command", Rect::new(76, 42, 212, 21), &p.command, true),
-                Item::button("ok", Rect::new(132, 80, 75, 23), &kit_tr!("ok"), false, true),
-                Item::button("cancel", Rect::new(213, 80, 75, 23), &kit_tr!("cancel"), true, false),
+                Item::button(OK, Rect::new(132, 80, 75, 23), &kit_tr!("ok"), false, true),
+                Item::button(CANCEL, Rect::new(213, 80, 75, 23), &kit_tr!("cancel"), true, false),
             ]),
             at,
         };
@@ -330,7 +330,7 @@ impl ProfileForm {
     /// OK waits for both fields.
     fn refresh(&mut self) {
         let valid = self.valid();
-        self.form.set_enabled("ok", valid);
+        self.form.set_enabled(OK, valid);
     }
 }
 
@@ -538,7 +538,7 @@ mod tests {
         assert_eq!(b.form.edit_text(fontdlg::FAMILY), FACE);
         let families = vec!["DejaVu Sans Mono".to_string(), FACE.to_string()];
         b.form = fontdlg::size_form(&families, "DejaVu Sans Mono", 14);
-        assert!(o.font_event(form::Event::Pressed(fontdlg::OK)));
+        assert!(o.font_event(form::Event::Pressed(form::OK)));
         assert!(o.font_box.is_none());
         assert_eq!(font_line(&o), "DejaVu Sans Mono, 14 pt");
         let s = o.settings();
@@ -564,7 +564,7 @@ mod tests {
 
     fn ok_on_the_font_box_unchanged(o: &mut Options) {
         o.event(propsheet::Event::Page(APPEARANCE, form::Event::Pressed("font")));
-        assert!(o.font_event(form::Event::Pressed(fontdlg::OK)));
+        assert!(o.font_event(form::Event::Pressed(form::OK)));
     }
 
     #[test]

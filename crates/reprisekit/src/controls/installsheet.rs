@@ -2,15 +2,13 @@
 
 use crate::access::{ROOT, Tree, accesskit::NodeId};
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_PAD, BUTTON_W, LINE_H, SHIELD_LEAD};
-use crate::controls::form::{self, Control, Event, Form, Item};
+use crate::controls::form::{self, CANCEL, CLOSE, Control, Event, Form, Item};
 use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
 use crate::text::{TextRenderer, escape_mnemonic};
 use crate::theme::TextUnits;
 
 pub const ACT: &str = "act";
-pub const CANCEL: &str = "cancel";
-pub const CLOSE: &str = "close";
 pub const RUN: &str = "run";
 pub const CLEAN_UP: &str = "clean_up";
 pub const UNINSTALL: &str = "uninstall";

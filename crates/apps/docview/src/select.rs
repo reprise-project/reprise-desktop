@@ -669,7 +669,7 @@ impl Viewer {
             },
         };
         let reply = match out {
-            form::Event::Cancel | form::Event::Pressed(finddlg::CANCEL) => {
+            form::Event::Cancel | form::Event::Pressed(form::CANCEL) => {
                 self.find = None;
                 self.seek = None;
                 Reply::redraw_all()

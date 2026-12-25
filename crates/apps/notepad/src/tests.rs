@@ -4,6 +4,7 @@ use crate::menu::{row, title};
 use crate::window::EDIT_PX;
 use reprisekit::controls::aboutbox;
 use reprisekit::controls::filedlg::Event as FileEvent;
+use reprisekit::controls::form;
 use reprisekit::controls::pagesetup::{self, PageSetup};
 use reprisekit::icontheme::IconCache;
 use reprisekit::theme::FontConfig;
@@ -935,7 +936,7 @@ fn a_find_button_lights_and_a_held_one_dragged_off_does_not_act() {
     let f = np.find.as_ref().unwrap();
     let mut c = Canvas::new(400, 200);
     form::draw(&mut c, &ctx.text, &blue.paint(), f, false, 11);
-    let cancel = f.index_of(finddlg::CANCEL).unwrap();
+    let cancel = f.index_of(form::CANCEL).unwrap();
     let r = f.items[cancel].rect;
     let (x, y) = (r.x + 5, r.y + 5);
     let mut step = |p| {
@@ -2714,7 +2715,7 @@ fn pick_font(np: &mut Notepad, ctx: &mut Ctx, edit: impl FnOnce(&mut Form)) {
     np.command(title::FORMAT, row::FONT, ctx);
     assert!(np.children().iter().any(|c| c.id == FONT && c.modal));
     edit(np.font.as_mut().expect("Font is open"));
-    np.font_event_out(form::Event::Pressed(fontdlg::OK), ctx);
+    np.font_event_out(form::Event::Pressed(form::OK), ctx);
     assert!(np.font.is_none(), "OK closes Font");
 }
 
@@ -2762,7 +2763,7 @@ fn a_size_that_names_no_font_keeps_font_open_and_says_why() {
     let mut np = Notepad::new(None);
     np.command(title::FORMAT, row::FONT, &ctx);
     np.font.as_mut().unwrap().show_edit_text(fontdlg::SIZE, "1016");
-    np.font_event_out(form::Event::Pressed(fontdlg::OK), &mut ctx);
+    np.font_event_out(form::Event::Pressed(form::OK), &mut ctx);
     assert!(np.font.is_some());
     let said: Vec<&str> = np.asks.iter().map(|(b, _)| b.fields.text.as_str()).collect();
     assert_eq!(said, ["Type a whole number of points from 1 to 400."]);
@@ -2772,7 +2773,7 @@ fn a_size_that_names_no_font_keeps_font_open_and_says_why() {
         matches!(f.focused_edit(), Some(form::FocusedEdit::Line(e)) if e.all_selected()),
         "its text selected, so typing replaces it"
     );
-    np.font_event_out(form::Event::Pressed(fontdlg::CANCEL), &mut ctx);
+    np.font_event_out(form::Event::Pressed(form::CANCEL), &mut ctx);
     assert!(np.font.is_none());
     assert_eq!(np.settings, Settings::default());
 }

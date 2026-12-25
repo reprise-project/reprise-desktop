@@ -2,7 +2,7 @@
 
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::calendar::{self, Calendar, DateNames};
-use reprisekit::controls::form::{self, Control, Form, Item};
+use reprisekit::controls::form::{self, CANCEL, Control, Form, Item, OK};
 use reprisekit::controls::updown::UpDown;
 use reprisekit::raster::Rect;
 use reprisekit::tr;
@@ -19,8 +19,6 @@ const YEARS: (i32, i32) = (1970, 2099);
 const MONTH: &str = "month";
 const YEAR: &str = "year";
 pub const GRID: &str = "grid";
-const OK: &str = "ok";
-const CANCEL: &str = "cancel";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {

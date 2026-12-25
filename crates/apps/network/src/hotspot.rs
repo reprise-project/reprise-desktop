@@ -1,7 +1,7 @@
 //! "Create Hotspot": turns a Wi-Fi radio into an access point sharing this computer's connection.
 
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
-use reprisekit::controls::form::{self, Control, Form, Item};
+use reprisekit::controls::form::{self, CANCEL, Control, Form, Item};
 use reprisekit::raster::Rect;
 use reprisekit::textedit::TextEdit;
 use reprisekit::{kit_tr, tr};
@@ -118,7 +118,7 @@ impl HotspotDialog {
             Item::push_button("start", START_X, btn_y, &tr!("hotspot-start"))
                 .enabled(false)
                 .default(),
-            Item::push_button("cancel", CANCEL_X, btn_y, &kit_tr!("cancel")),
+            Item::push_button(CANCEL, CANCEL_X, btn_y, &kit_tr!("cancel")),
         ];
         if !warning.is_empty() {
             let lines: Vec<&str> = warning.iter().map(String::as_str).collect();
@@ -193,7 +193,7 @@ impl HotspotDialog {
                     },
                 }
             }
-            form::Event::Pressed("cancel") | form::Event::Cancel => Outcome::Cancel,
+            form::Event::Pressed(CANCEL) | form::Event::Cancel => Outcome::Cancel,
             form::Event::Redraw => Outcome::Redraw,
             _ => Outcome::None,
         }

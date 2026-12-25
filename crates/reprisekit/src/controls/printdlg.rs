@@ -2,7 +2,7 @@
 //! ([`Dest`]); [`follow`] keeps the printer's rows on the one picked.
 
 use crate::classic::widgets::{BUTTON_H, BUTTON_W};
-use crate::controls::form::{Control, Form, Item};
+use crate::controls::form::{CANCEL, Control, Form, Item};
 use crate::controls::printprefs::Options;
 use crate::controls::updown::{self, UpDown};
 use crate::raster::Rect;
@@ -119,7 +119,6 @@ pub const COPIES: &str = "copies";
 pub const PRINTERS: &str = "printers";
 pub const PREFS: &str = "prefs";
 pub const PRINT: &str = "print";
-pub const CANCEL: &str = "cancel";
 
 pub const CLIENT: (i32, i32) = (408, 262);
 const PAD: i32 = 8;

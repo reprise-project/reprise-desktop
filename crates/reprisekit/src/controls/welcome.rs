@@ -363,7 +363,7 @@ impl Welcome {
         };
         let mut wizard = Wizard::new(header, items, page == self.first(), page == Page::Ready);
         if let Some(Control::Button { label, .. }) =
-            wizard.form.item_mut(wizard::CANCEL).map(|i| &mut i.control)
+            wizard.form.item_mut(form::CANCEL).map(|i| &mut i.control)
         {
             *label = tr!("welcome-skip");
         }
@@ -1034,10 +1034,10 @@ mod tests {
     fn skip_closes_and_is_greyed_on_the_last_page() {
         let theme = Theme::default();
         let (mut w, text) = welcome(&theme);
-        assert_eq!(w.event(form::Event::Pressed(wizard::CANCEL), &text, &theme), Outcome::Close);
+        assert_eq!(w.event(form::Event::Pressed(form::CANCEL), &text, &theme), Outcome::Close);
         w.go(Page::Ready, &text, &theme);
         assert!(matches!(
-            w.wizard.form.item(wizard::CANCEL).unwrap().control,
+            w.wizard.form.item(form::CANCEL).unwrap().control,
             Control::Button { enabled: false, ref label, .. } if label == "S&kip"
         ));
     }

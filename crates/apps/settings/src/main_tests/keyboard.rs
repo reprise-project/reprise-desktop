@@ -1,5 +1,6 @@
 use super::*;
 use reprisekit::classic::widgets::scrollbar_parts;
+use reprisekit::controls::form;
 use reprisekit::trackbar;
 
 #[test]
@@ -256,7 +257,7 @@ fn the_search_field_and_a_side_list_never_hold_the_keyboard_together() {
     let last = a.sheet.open().focus().unwrap();
     assert_eq!(
         a.sheet.open().items[last].id,
-        propsheet::CANCEL,
+        form::CANCEL,
         "the page's last stop (Apply is greyed)"
     );
 
@@ -323,7 +324,7 @@ fn the_search_field_and_the_permission_list_never_hold_the_keyboard_together() {
     assert_eq!(holders(&a), FIELD, "Ctrl+F on Privacy");
     tab(&mut a, &ctx, true);
     assert_eq!(holders(&a), PAGE, "Shift+Tab off the field");
-    assert_eq!(focused_id(&a), Some(propsheet::CANCEL), "Privacy's last stop (Apply is greyed)");
+    assert_eq!(focused_id(&a), Some(form::CANCEL), "Privacy's last stop (Apply is greyed)");
 }
 
 #[test]

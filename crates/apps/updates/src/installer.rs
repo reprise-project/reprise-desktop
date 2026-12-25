@@ -2200,6 +2200,7 @@ pub fn main(target: Target) {
 
 #[cfg(test)]
 mod tests {
+    use reprisekit::controls::form;
     use reprisekit::interface::Interface;
 
     use super::*;
@@ -3324,7 +3325,7 @@ mod tests {
                     let at = format!("{look:?}, {pct}%, {n} packages");
                     assert!(installsheet::shows_whole(&app.sheet, form, "more"), "{at}");
                     assert!(app.asked.1 > before.1, "{at}");
-                    let cancel = form.rect(installsheet::CANCEL).unwrap();
+                    let cancel = form.rect(form::CANCEL).unwrap();
                     assert!(cancel.bottom() <= app.asked.1, "{at}");
                 }
             }

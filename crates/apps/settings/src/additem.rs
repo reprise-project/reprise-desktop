@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use reprisefs::apps::{self, AppEntry};
-use reprisekit::controls::form::{self, Control, Form, Item};
+use reprisekit::controls::form::{self, CANCEL, Control, Form, Item, OK};
 use reprisekit::controls::listbox::{self, ListBox};
 use reprisekit::controls::rowsdlg::{MARGIN, Rows};
 use reprisekit::raster::{Canvas, Rect};
@@ -18,8 +18,6 @@ const ROWS: Rows = Rows { client: CLIENT, label_w: 64 };
 const LIST: Rect = Rect::new(MARGIN, 30, ROWS.inner_w(), 10 * listbox::ROW_H + 4);
 const ROW_Y: [i32; 2] = [LIST.y + LIST.height + 14, LIST.y + LIST.height + 42];
 
-pub const OK: &str = "ok";
-pub const CANCEL: &str = "cancel";
 pub const PROGRAMS: &str = "programs";
 const NAME: &str = "name";
 const COMMAND: &str = "command";
@@ -136,7 +134,7 @@ impl AddItemDialog {
             ROWS.label("command_l", ROW_Y[1], &tr!("additem-command")),
             ROWS.edit(COMMAND, ROW_Y[1], "", true),
         ];
-        items.extend(ROWS.ok_cancel(OK, CANCEL));
+        items.extend(ROWS.ok_cancel());
         let mut d = AddItemDialog {
             form: Form::new(items),
             apps,

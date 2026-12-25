@@ -16,7 +16,7 @@
 //! scrollbar takes its width from the page, so it can bring in the other.
 
 use crate::classic::widgets::{BUTTON_H, BUTTON_W, BarHit};
-use crate::controls::form::{self, Control, Form, Item};
+use crate::controls::form::{self, CANCEL, Control, Form, Item, OK};
 use crate::controls::navrow::{self, NavRow};
 use crate::controls::pagelist::{self, PageList, Pick};
 use crate::controls::scrollview::ScrollView;
@@ -36,8 +36,6 @@ pub use history::History;
 pub use nav::{StripKey, find_key, page_step};
 pub use row::{RowAsk, RowMenu, RowPointer};
 
-pub const OK: &str = "ok";
-pub const CANCEL: &str = "cancel";
 pub const APPLY: &str = "apply";
 /// On the pages a host gives it ([`PropSheet::set_restore`]); comes back as `Pressed(RESTORE)`.
 pub const RESTORE: &str = "restore_defaults";

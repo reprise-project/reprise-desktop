@@ -1151,6 +1151,7 @@ pub fn main(args: Vec<OsString>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reprisekit::controls::form;
     use std::sync::mpsc::Receiver;
 
     fn test_ctx(text_size: u32) -> Ctx {
@@ -1531,7 +1532,7 @@ mod tests {
                 let w = app.welcome(&ctx);
                 assert_eq!(w.page, page);
                 let form = &w.wizard.form;
-                for id in [wizard::NEXT, wizard::CANCEL] {
+                for id in [wizard::NEXT, form::CANCEL] {
                     let r = form.units().rect(form.item(id).unwrap().rect);
                     assert!(r.bottom() <= ctx.size.1, "{look:?} {page:?}: {id} {r:?} inside");
                 }

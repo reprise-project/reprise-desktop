@@ -4,7 +4,7 @@
 use crate::access::Tree;
 use crate::access::accesskit::Role;
 use crate::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
-use crate::controls::form::{self, Control, Form, Item};
+use crate::controls::form::{self, CANCEL, Control, Form, Item, OK};
 use crate::controls::listbox::{self, ListBox};
 use crate::controls::listview::MIN_COL_W;
 use crate::controls::updown::{self, UpDown};
@@ -16,8 +16,6 @@ pub const LIST: &str = "columns";
 pub const UP: &str = "up";
 pub const DOWN: &str = "down";
 pub const WIDTH: &str = "width";
-pub const OK: &str = "ok";
-pub const CANCEL: &str = "cancel";
 
 /// The most the width field takes, in 100% px.
 pub const MAX_W: i32 = 2000;

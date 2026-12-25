@@ -1,4 +1,5 @@
 use super::*;
+use reprisekit::controls::form;
 
 #[test]
 fn a_double_click_on_a_file_type_opens_the_chooser_like_enter() {
@@ -258,7 +259,7 @@ fn a_program_row_edits_its_keys_and_delete_forgets_it() {
     let d = app.shortcut.as_mut().expect("the dialog is up");
     assert_eq!(d.title, "Change Shortcut");
     d.event(form::Event::Pressed(shortcutdlg::CLEAR));
-    let shortcutdlg::Outcome::Accept(sc) = d.event(form::Event::Pressed(shortcutdlg::OK)) else {
+    let shortcutdlg::Outcome::Accept(sc) = d.event(form::Event::Pressed(form::OK)) else {
         panic!("no keys is a valid answer");
     };
     assert_eq!(app.accept_shortcut(sc), n);

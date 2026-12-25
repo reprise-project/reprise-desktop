@@ -7,7 +7,7 @@ use std::cell::Cell;
 
 use reprisekit::classic::widgets::LINE_H;
 use reprisekit::controls::combo::{self, Combo, ListItem};
-use reprisekit::controls::form::{self, Control, Form, Item};
+use reprisekit::controls::form::{self, CANCEL, Control, Form, Item, OK};
 #[cfg(test)]
 use reprisekit::person;
 use reprisekit::person::Named;
@@ -182,8 +182,8 @@ impl RunAs {
                 &[],
             )
             .live(),
-            Item::push_button("ok", OK_X, BTN_Y + extra, &kit_tr!("ok")).enabled(false).default(),
-            Item::push_button("cancel", CANCEL_X, BTN_Y + extra, &kit_tr!("cancel")),
+            Item::push_button(OK, OK_X, BTN_Y + extra, &kit_tr!("ok")).enabled(false).default(),
+            Item::push_button(CANCEL, CANCEL_X, BTN_Y + extra, &kit_tr!("cancel")),
         ];
         let mut form = Form::new(items);
         form.focus_id("password");
@@ -223,7 +223,7 @@ impl RunAs {
                 self.sync_ok();
                 Outcome::Redraw
             }
-            form::Event::Pressed("ok") | form::Event::Default => {
+            form::Event::Pressed(OK) | form::Event::Default => {
                 if !self.can_submit() {
                     return Outcome::None;
                 }
@@ -231,7 +231,7 @@ impl RunAs {
                 let password = self.take_password();
                 Outcome::Submit { user, tag: self.tag.clone(), password }
             }
-            form::Event::Pressed("cancel") | form::Event::Cancel => Outcome::Cancel,
+            form::Event::Pressed(CANCEL) | form::Event::Cancel => Outcome::Cancel,
             form::Event::Redraw => Outcome::Redraw,
             _ => Outcome::None,
         }
@@ -397,8 +397,8 @@ impl RunAs {
 
     fn sync_ok(&mut self) {
         let on = self.can_submit();
-        let focused = self.form.focus() == self.form.index_of("ok");
-        self.form.set_enabled("ok", on);
+        let focused = self.form.focus() == self.form.index_of(OK);
+        self.form.set_enabled(OK, on);
         // A greyed button is no tab stop, so the focus cannot stay on it.
         if focused && !on {
             self.form.focus_id("password");

@@ -3,7 +3,7 @@
 use std::cell::Cell;
 
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
-use reprisekit::controls::form::{self, Control, Form, Item};
+use reprisekit::controls::form::{self, CANCEL, Control, Form, Item};
 use reprisekit::controls::formscroll::FormScroll;
 use reprisekit::raster::Rect;
 use reprisekit::textedit::TextEdit;
@@ -24,7 +24,6 @@ const HINT: &str = "hint";
 const STANDARD_D: &str = "standard_d";
 const ADMIN_D: &str = "admin_d";
 const CREATE: &str = "create";
-const CANCEL: &str = "cancel";
 
 const X: i32 = 12;
 const FIELD_X: i32 = 120;

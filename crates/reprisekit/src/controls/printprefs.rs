@@ -3,7 +3,7 @@
 //! ([`Prefs::changes`]).
 
 use crate::classic::widgets::{BUTTON_H, BUTTON_W, LINE_H};
-use crate::controls::form::{Form, Item};
+use crate::controls::form::{CANCEL, Form, Item, OK};
 use crate::raster::Rect;
 use crate::text::DialogFont;
 
@@ -167,8 +167,6 @@ pub const MEDIA: &str = "media";
 pub const SIDES: &str = "sides";
 pub const COLOR: &str = "color";
 pub const QUALITY: &str = "quality";
-pub const OK: &str = "ok";
-pub const CANCEL: &str = "cancel";
 
 pub const CLIENT: (i32, i32) = (312, 168);
 const PAD: i32 = 8;

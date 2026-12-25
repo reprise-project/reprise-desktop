@@ -218,7 +218,7 @@ impl Explorer {
                 fav::follow_name(&mut o.form, &rows(&o.shown));
                 return Reply::redraw();
             }
-            (form::Event::Cancel | form::Event::Pressed(fav::CLOSE), _) => {
+            (form::Event::Cancel | form::Event::Pressed(form::CLOSE), _) => {
                 return self.dismiss_up(ctx);
             }
             (form::Event::Default, _) if !named => return self.dismiss_up(ctx),
@@ -422,7 +422,7 @@ mod tests {
             std::fs::read_to_string(&file).unwrap(),
             "smb://nas/share NAS\n\n# note\nfile:///srv/a A\n"
         );
-        ex.dialog_outcome(form::Event::Pressed(fav::CLOSE), &mut ctx);
+        ex.dialog_outcome(form::Event::Pressed(form::CLOSE), &mut ctx);
         assert!(ex.dialog().is_none());
     }
 

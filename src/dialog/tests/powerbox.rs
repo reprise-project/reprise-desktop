@@ -1,5 +1,6 @@
 use super::*;
 use reprisekit::access::accesskit::Role;
+use reprisekit::controls::form;
 use reprisekit::interface::Interface;
 use reprisekit::interfaces::theme_for;
 use reprisekit::powerpanel::Updates;
@@ -89,12 +90,12 @@ fn the_classic_box_takes_clicks_on_its_buttons() {
         let r = d.form().unwrap().form.rect(id).unwrap();
         (r.x + r.width / 2, r.y + r.height / 2)
     };
-    let (x, y) = at(&d, reprisekit::controls::powerbox::OK);
+    let (x, y) = at(&d, form::OK);
     let hit = l.hit(&d, x, y, &text, px);
     assert!(matches!(hit, Some(DialogHit::Control(_))));
     d.click(hit, false);
     assert_eq!(d.release(hit), Outcome::EndSession(Goal::TurnOff, "systemctl poweroff".into()));
-    let (x, y) = at(&d, reprisekit::controls::powerbox::CANCEL);
+    let (x, y) = at(&d, form::CANCEL);
     let hit = l.hit(&d, x, y, &text, px);
     assert!(d.cancels(hit));
 }

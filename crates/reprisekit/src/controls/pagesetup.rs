@@ -2,7 +2,7 @@
 
 use crate::access::{self, Tree, accesskit};
 use crate::classic::widgets::BUTTON_W;
-use crate::controls::form::{self, Control, Form, Item};
+use crate::controls::form::{self, CANCEL, Control, Form, Item, OK};
 use crate::look::Paint;
 use crate::raster::{Canvas, Rect};
 use crate::text::{DialogFont, TextRenderer};
@@ -203,8 +203,6 @@ pub const HEADER: &str = "header";
 pub const FOOTER: &str = "footer";
 pub const ACTUAL: &str = "actual";
 pub const FIT: &str = "fit";
-pub const OK: &str = "ok";
-pub const CANCEL: &str = "cancel";
 const PREVIEW: &str = "preview";
 const MARGIN_IDS: [&str; 4] = [LEFT, RIGHT, TOP, BOTTOM];
 

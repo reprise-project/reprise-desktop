@@ -11,7 +11,7 @@ use repriseapp::{Ctx, Event, Reply};
 use repriseconf::config::{DEFAULT_PROMPTS, prompt_matches};
 use reprisefs::apps::{self, AppEntry};
 use reprisekit::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W, LINE_H};
-use reprisekit::controls::form::{self, Control, Form, Item};
+use reprisekit::controls::form::{self, CANCEL, Control, Form, Item, OK};
 use reprisekit::controls::listbox::{self, ListBox};
 use reprisekit::controls::openwith::PROGRAM_ICON;
 use reprisekit::controls::rowsdlg::{MARGIN, Rows};
@@ -28,8 +28,6 @@ const LIST: Rect =
 const BUTTONS_Y: i32 = LIST.y + LIST.height + 6;
 const RESTORE_W: i32 = 100;
 
-pub const OK: &str = "ok";
-pub const CANCEL: &str = "cancel";
 pub const PROGRAMS: &str = "programs";
 pub const ADD: &str = "add";
 pub const REMOVE: &str = "remove";
@@ -139,7 +137,7 @@ impl PromptsDialog {
                 false,
             ),
         ];
-        items.extend(ROWS.ok_cancel(OK, CANCEL));
+        items.extend(ROWS.ok_cancel());
         let mut d = PromptsDialog {
             form: Form::new(items),
             listed: listed.to_vec(),

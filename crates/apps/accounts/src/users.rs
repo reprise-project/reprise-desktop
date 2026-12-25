@@ -7,7 +7,7 @@ use repriseapp::navrow::Nav;
 use repriseapp::oneshot;
 use reprisekit::access::{self, Tree};
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
-use reprisekit::controls::form::{self, Form, Item};
+use reprisekit::controls::form::{self, CLOSE, Form, Item};
 use reprisekit::controls::metrics::ControlMetrics;
 use reprisekit::controls::tilelist::{self, Entry, Press, TILE_H, Tile, TileList};
 use reprisekit::look::Paint;
@@ -26,7 +26,6 @@ pub const CLIENT: (i32, i32) = (380, 384);
 pub const ADD: &str = "add";
 pub const REMOVE: &str = "remove";
 pub const PROPS: &str = "props";
-pub const CLOSE: &str = "close";
 
 const MARGIN: i32 = 12;
 pub const LIST: Rect = Rect::new(MARGIN, 32, CLIENT.0 - 2 * MARGIN, 264);

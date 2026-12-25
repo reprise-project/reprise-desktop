@@ -3,7 +3,7 @@
 
 use repriseaudio::Snapshot;
 use reprisekit::controls::combo::{COMBO_H, Combo};
-use reprisekit::controls::form::{Control, Form, Item};
+use reprisekit::controls::form::{CANCEL, CLOSE, Control, Form, Item, OK};
 use reprisekit::controls::listbox::ListBox;
 use reprisekit::raster::{Canvas, Rect};
 use reprisekit::text::DialogFont;
@@ -21,8 +21,6 @@ pub const RECORDING: &str = "recording";
 pub const OTHER: &str = "other";
 pub const OTHER_LIST: &str = "other_list";
 pub const SHOWN: &str = "shown";
-pub const OK: &str = "ok";
-pub const CANCEL: &str = "cancel";
 const RADIOS: &str = "adjust";
 const DEVICE_ROWS: usize = 8;
 
@@ -153,7 +151,6 @@ fn enabled(it: &Item) -> bool {
 }
 
 pub const ADVANCED: (i32, i32) = (383, 345);
-pub const CLOSE: &str = "close";
 
 /// Advanced Controls for the first column's line. Its sliders are greyed at Low: PipeWire's nodes
 /// carry no tone controls and no switches of a card's own.

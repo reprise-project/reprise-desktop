@@ -192,7 +192,7 @@ impl PropsSheet {
     fn sync(&mut self) {
         self.sheet.set_apply_enabled(self.dirty() && !self.busy);
         for page in &mut self.sheet.pages {
-            page.set_enabled(propsheet::OK, !self.busy);
+            page.set_enabled(form::OK, !self.busy);
         }
     }
 

@@ -1209,7 +1209,7 @@ mod tests {
         let page_bottom = CLIENT.1 - 36;
         for page in s.sheet.pages.iter().chain(&o.sheet.pages) {
             for item in &page.items {
-                if matches!(item.id, propsheet::OK | propsheet::CANCEL) {
+                if matches!(item.id, form::OK | form::CANCEL) {
                     continue;
                 }
                 let r = item.rect;

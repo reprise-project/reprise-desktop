@@ -734,9 +734,7 @@ fn tab_order(s: &mut PropSheet, page: Page) -> Vec<&'static str> {
         order.push(form.items[form.focus().unwrap()].id);
         moved = form.tab_no_wrap(false);
     }
-    order.retain(|id| {
-        ![propsheet::OK, propsheet::CANCEL, propsheet::APPLY, propsheet::RESTORE].contains(id)
-    });
+    order.retain(|id| ![form::OK, form::CANCEL, propsheet::APPLY, propsheet::RESTORE].contains(id));
     order
 }
 
@@ -800,7 +798,7 @@ fn inside_page(sheet: &PropSheet, page: Page) {
     let p = sheet.layout(&text, px).page;
     for item in &sheet.pages[page.index()].items {
         let r = item.placed(&reprisekit::controls::metrics::ControlMetrics::CLASSIC);
-        if matches!(item.id, propsheet::OK | propsheet::CANCEL | propsheet::APPLY) {
+        if matches!(item.id, form::OK | form::CANCEL | propsheet::APPLY) {
             continue;
         }
         assert!(

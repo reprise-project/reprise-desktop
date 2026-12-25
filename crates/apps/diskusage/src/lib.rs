@@ -750,11 +750,11 @@ impl DiskUsage {
         let out = repriseapp::keys::form_input(&mut c.form, &ev, ctx);
         c.sync();
         match out {
-            Some(form::Event::Cancel | form::Event::Pressed(cleanup::CANCEL)) => {
+            Some(form::Event::Cancel | form::Event::Pressed(form::CANCEL)) => {
                 self.cleanup = None;
                 Reply::redraw_all()
             }
-            Some(form::Event::Default | form::Event::Pressed(cleanup::OK)) => self.ask_clean(),
+            Some(form::Event::Default | form::Event::Pressed(form::OK)) => self.ask_clean(),
             Some(form::Event::None) | None if !pointed => Reply::none(),
             Some(_) | None => Reply::redraw(),
         }

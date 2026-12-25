@@ -1,7 +1,7 @@
 //! A dialog of labelled rows: labels at the left margin, fields to the right one, OK and Cancel.
 
 use crate::classic::widgets::{BUTTON_GAP, BUTTON_H, BUTTON_W};
-use crate::controls::form::Item;
+use crate::controls::form::{CANCEL, Item, OK};
 use crate::raster::Rect;
 
 pub const MARGIN: i32 = 12;
@@ -57,11 +57,11 @@ impl Rows {
         Item::edit(id, self.field(y, EDIT_H), text, enabled)
     }
 
-    pub fn ok_cancel(self, ok: &'static str, cancel: &'static str) -> [Item; 2] {
+    pub fn ok_cancel(self) -> [Item; 2] {
         let y = self.button_y();
         [
-            Item::push_button(ok, self.ok_x(), y, "OK").default(),
-            Item::push_button(cancel, self.cancel_x(), y, &tr!("cancel")),
+            Item::push_button(OK, self.ok_x(), y, "OK").default(),
+            Item::push_button(CANCEL, self.cancel_x(), y, &tr!("cancel")),
         ]
     }
 }
@@ -75,7 +75,7 @@ mod tests {
         let rows = Rows { client: (320, 104), label_w: 64 };
         assert_eq!(rows.field(12, EDIT_H), Rect::new(80, 12, 228, 20));
         assert_eq!(rows.label("l", 12, "&Name:").rect, Rect::new(12, 16, 64, 13));
-        let [ok, cancel] = rows.ok_cancel("ok", "cancel");
+        let [ok, cancel] = rows.ok_cancel();
         assert_eq!(cancel.rect, Rect::new(233, 69, BUTTON_W, BUTTON_H));
         assert_eq!(ok.rect.x + ok.rect.width + BUTTON_GAP, cancel.rect.x);
     }

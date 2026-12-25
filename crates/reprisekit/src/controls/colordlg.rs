@@ -1,7 +1,7 @@
 //! The Color dialog; [`view`] lays its window out as a form with the wells, field and bar drawn
 //! over its blanks. Hue runs 0..=239, saturation and luminosity 0..=240, in whole steps.
 
-use crate::controls::form::{self, Form};
+use crate::controls::form::{self, CANCEL, Form, OK};
 use crate::textedit::EditKey;
 use crate::theme::Color;
 

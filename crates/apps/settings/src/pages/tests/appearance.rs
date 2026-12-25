@@ -1,4 +1,5 @@
 use super::*;
+use reprisekit::controls::form;
 
 #[test]
 fn the_appearance_page_geometry() {
@@ -1540,9 +1541,7 @@ fn appearance_tab_order(s: &mut PropSheet) -> Vec<&'static str> {
     while form.tab_no_wrap(false) {
         order.push(form.items[form.focus().unwrap()].id);
     }
-    order.retain(|id| {
-        ![propsheet::OK, propsheet::CANCEL, propsheet::APPLY, propsheet::RESTORE].contains(id)
-    });
+    order.retain(|id| ![form::OK, form::CANCEL, propsheet::APPLY, propsheet::RESTORE].contains(id));
     order
 }
 

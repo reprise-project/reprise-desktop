@@ -9,7 +9,7 @@ use reprisefs::netshare::Problem;
 use reprisefs::portable::{self, Device as Camera};
 use reprisekit::classic::widgets::{BUTTON_H, BUTTON_W};
 use reprisekit::controls::combo::{COMBO_H, Combo};
-use reprisekit::controls::form::{Control, Item};
+use reprisekit::controls::form::{CANCEL, Control, Item};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 
@@ -23,7 +23,6 @@ pub(crate) const NOTE: &str = "note";
 pub(crate) const PICTURE: &str = "picture";
 pub(crate) const PREVIEW: &str = "preview";
 pub(crate) const SCAN: &str = "scan";
-pub(crate) const CANCEL: &str = "cancel";
 
 /// The preview's sunken frame; the picture fills it inside the 2 px edge.
 const PICTURE_AT: Rect = Rect::new(276, 10, 134, 184);

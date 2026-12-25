@@ -292,7 +292,7 @@ fn new_shortcut_cut_short_keeps_its_buttons_in_it_and_tabs_through_its_scrolled_
         }
     }
     assert!(page(&ex).fit.scrolls(&page(&ex).form));
-    for id in [wizard::BACK, wizard::NEXT, wizard::CANCEL] {
+    for id in [wizard::BACK, wizard::NEXT, form::CANCEL] {
         let r = u.rect(page(&ex).form.item(id).unwrap().rect);
         assert!(r.bottom() <= 464, "{id} {r:?} inside the client");
     }
@@ -308,7 +308,7 @@ fn new_shortcut_cut_short_keeps_its_buttons_in_it_and_tabs_through_its_scrolled_
         let p = page(&ex);
         scrolled |= p.fit.offset().1 > 0;
         let i = p.form.focus().unwrap();
-        if ![wizard::BACK, wizard::NEXT, wizard::CANCEL].contains(&p.form.items[i].id) {
+        if ![wizard::BACK, wizard::NEXT, form::CANCEL].contains(&p.form.items[i].id) {
             let r = p.form.focus_part_px().unwrap();
             let clip = p.fit.clip(&p.form);
             assert_eq!(clip.intersect(&r), r, "{} shows in the view", p.form.items[i].id);
