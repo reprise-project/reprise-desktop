@@ -63,7 +63,7 @@ impl std::ops::DerefMut for Config {
 
 pub fn xkb_config(kb: &KeyboardConfig) -> XkbConfig<'_> {
     XkbConfig {
-        rules: &kb.rules,
+        rules: "",
         model: &kb.model,
         layout: &kb.layout,
         variant: &kb.variant,

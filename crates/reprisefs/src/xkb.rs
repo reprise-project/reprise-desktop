@@ -1,4 +1,4 @@
-//! The keyboard layouts and models of xkeyboard-config's registry (`rules/<rules>.xml`), and the
+//! The keyboard layouts and models of xkeyboard-config's registry (`rules/evdev.xml`), and the
 //! `[keyboard] layout`/`variant` pair as a list.
 
 use roxmltree::{Document, Node, ParsingOptions};
@@ -37,26 +37,24 @@ pub struct Described {
     pub description: String,
 }
 
-/// `rules` "" means evdev.
-pub fn registry_path(rules: &str) -> PathBuf {
+fn registry_path() -> PathBuf {
     let root = std::env::var_os("XKB_CONFIG_ROOT")
         .filter(|r| !r.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/usr/share/X11/xkb"));
-    let rules = if rules.is_empty() { "evdev" } else { rules };
-    root.join("rules").join(format!("{rules}.xml"))
+    root.join("rules/evdev.xml")
 }
 
-pub fn load(rules: &str) -> Vec<Layout> {
-    read(rules).map_or_else(Vec::new, |xml| parse(&xml))
+pub fn load() -> Vec<Layout> {
+    read().map_or_else(Vec::new, |xml| parse(&xml))
 }
 
-pub fn load_with_models(rules: &str) -> (Vec<Layout>, Vec<Model>) {
-    read(rules).map_or_else(Default::default, |xml| (parse(&xml), parse_models(&xml)))
+pub fn load_with_models() -> (Vec<Layout>, Vec<Model>) {
+    read().map_or_else(Default::default, |xml| (parse(&xml), parse_models(&xml)))
 }
 
-fn read(rules: &str) -> Option<String> {
-    let path = registry_path(rules);
+fn read() -> Option<String> {
+    let path = registry_path();
     std::fs::read_to_string(&path)
         .inspect_err(|e| log::warn!("xkb registry {}: {e}", path.display()))
         .ok()
@@ -295,7 +293,7 @@ mod tests {
 
     #[test]
     fn the_installed_registry_knows_us_and_hu() {
-        let reg = load("");
+        let reg = load();
         if reg.is_empty() {
             return;
         }

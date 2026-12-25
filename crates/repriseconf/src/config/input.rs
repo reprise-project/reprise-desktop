@@ -7,7 +7,6 @@ pub const REPEAT_RATE_MAX: i32 = 255;
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct KeyboardConfig {
-    pub rules: String,
     pub model: String,
     pub layout: String,
     pub variant: String,
@@ -22,7 +21,6 @@ pub struct KeyboardConfig {
 impl Default for KeyboardConfig {
     fn default() -> Self {
         KeyboardConfig {
-            rules: String::new(),
             model: String::new(),
             layout: String::new(),
             variant: String::new(),
