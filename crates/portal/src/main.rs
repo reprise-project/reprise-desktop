@@ -723,7 +723,7 @@ pub(crate) struct StreamProps {
     pipewire_serial: u64,
 }
 
-#[derive(SerializeDict, Type)]
+#[derive(Default, SerializeDict, Type)]
 #[zvariant(signature = "a{sv}")]
 struct StartResults {
     streams: Vec<(u32, StreamProps)>,
@@ -1014,7 +1014,7 @@ impl ScreenCast {
                     restore_data: st.restore_data,
                 },
             )),
-            Err(code) => Ok((code, empty_start())),
+            Err(code) => Ok((code, StartResults::default())),
         }
     }
 }
@@ -1557,10 +1557,6 @@ fn cursor_mode_for(requested: u32, target: &Target) -> cast::CursorMode {
     } else {
         cast::CursorMode::Hidden
     }
-}
-
-fn empty_start() -> StartResults {
-    StartResults { streams: Vec::new(), persist_mode: 0, restore_data: None }
 }
 
 /// What a restore token names, for `app_id` only.

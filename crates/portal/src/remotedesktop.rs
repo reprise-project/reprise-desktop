@@ -70,7 +70,7 @@ pub type Ask = fn(
     Arc<AtomicBool>,
 ) -> crate::permit::RemoteAnswer;
 
-#[derive(SerializeDict, Type)]
+#[derive(Default, SerializeDict, Type)]
 #[zvariant(signature = "a{sv}")]
 struct StartResults {
     devices: u32,
@@ -338,7 +338,7 @@ impl RemoteDesktop {
         options: &HashMap<String, Variant<'_>>,
     ) -> (u32, StartResults) {
         if live(&self.link).is_none() {
-            return (RESPONSE_OTHER, empty());
+            return (RESPONSE_OTHER, StartResults::default());
         }
         let key = session_handle.to_string();
         let caller = crate::trusted::session_caller(conn, session_handle.as_str()).await;
@@ -366,7 +366,7 @@ impl RemoteDesktop {
         ) = {
             let mut sessions = self.sessions.lock().unwrap();
             let Some(s) = sessions.get_mut(&key).and_then(SessionData::remote_mut) else {
-                return (RESPONSE_OTHER, empty());
+                return (RESPONSE_OTHER, StartResults::default());
             };
             if trusted {
                 s.devices = DEVICE_KEYBOARD | DEVICE_POINTER;
@@ -464,7 +464,7 @@ impl RemoteDesktop {
                 return closed(&app_id);
             };
             if !self.sessions.lock().unwrap().contains_key(&key) {
-                return (RESPONSE_CANCELLED, empty());
+                return (RESPONSE_CANCELLED, StartResults::default());
             }
             clipboard = offer_clipboard && answer.clipboard;
             prompts = offer_prompts && answer.prompts;
@@ -484,7 +484,7 @@ impl RemoteDesktop {
                 }
                 crate::permit::Answer::Deny | crate::permit::Answer::Dismissed => {
                     log::info!("RemoteDesktop.Start for {app_id:?} denied");
-                    return (RESPONSE_CANCELLED, empty());
+                    return (RESPONSE_CANCELLED, StartResults::default());
                 }
             }
         }
@@ -505,7 +505,7 @@ impl RemoteDesktop {
         let mut kept = None;
         let mut locked = None;
         match types {
-            None => return (RESPONSE_CANCELLED, empty()),
+            None => return (RESPONSE_CANCELLED, StartResults::default()),
             Some(0) => {}
             Some(_) => {
                 if let Some(trust) = trust {
@@ -514,7 +514,9 @@ impl RemoteDesktop {
                     }
                     match crate::lockmode::begin(conn, caller, trust, live(&self.link)).await {
                         Ok(l) => locked = l,
-                        Err(crate::lockmode::NotBegun) => return (RESPONSE_OTHER, empty()),
+                        Err(crate::lockmode::NotBegun) => {
+                            return (RESPONSE_OTHER, StartResults::default());
+                        }
                     }
                 }
                 let pick =
@@ -547,7 +549,7 @@ impl RemoteDesktop {
                     }
                     Err(code) => {
                         hold_stopped(live(&self.link));
-                        return (code, empty());
+                        return (code, StartResults::default());
                     }
                 }
             }
@@ -597,11 +599,11 @@ impl RemoteDesktop {
         let refused = {
             let mut sessions = self.sessions.lock().unwrap();
             let Some(data) = sessions.get_mut(&key) else {
-                return (RESPONSE_CANCELLED, empty());
+                return (RESPONSE_CANCELLED, StartResults::default());
             };
             let owner = data.owner.clone();
             let Some(s) = data.remote_mut() else {
-                return (RESPONSE_CANCELLED, empty());
+                return (RESPONSE_CANCELLED, StartResults::default());
             };
             // Read under the sessions' lock, so a Stop either came first and leaves the session
             // unstarted, or finds it started (`follow_stops`).
@@ -680,7 +682,7 @@ impl RemoteDesktop {
 /// Start's answer to a closed request, which grants nothing.
 fn closed(app_id: &str) -> (u32, StartResults) {
     log::info!("RemoteDesktop.Start for {app_id:?}: closed");
-    (RESPONSE_CANCELLED, empty())
+    (RESPONSE_CANCELLED, StartResults::default())
 }
 
 impl RemoteSession {
@@ -819,16 +821,6 @@ fn finite(values: &[f64]) -> zbus::fdo::Result<()> {
     match values.iter().all(|v| v.is_finite()) {
         true => Ok(()),
         false => Err(invalid("a coordinate is not finite")),
-    }
-}
-
-fn empty() -> StartResults {
-    StartResults {
-        devices: 0,
-        clipboard_enabled: false,
-        persist_mode: 0,
-        restore_data: None,
-        streams: Vec::new(),
     }
 }
 
