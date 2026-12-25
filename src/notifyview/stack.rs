@@ -292,7 +292,7 @@ pub(super) fn fold(state: &mut State, n: Notification) {
     if let Some(i) = v.stack.iter().position(|b| b.item.burst_of(&key)) {
         join_burst(&mut v.stack[i], &n, &state.config.theme);
         v.stack[i].painted = None;
-        restart(v, i, Some(DEFAULT_MS));
+        restart(v, i, DEFAULT_MS);
         paint(state);
     } else if let Some(Item::Burst(b)) = v.queue.iter_mut().find(|q| q.burst_of(&key)) {
         b.add(&n);
@@ -497,9 +497,7 @@ pub(super) fn hold_shown(state: &mut State, s: Suppress) -> bool {
         match &b.item {
             Item::Note(n) if s.holds(n, state.config.notifications.shows_balloons(&n.key)) => {
                 let mut n = n.clone();
-                if let Some(left) = b.clock.left(now) {
-                    n.expire_timeout = (left.as_millis() as i32).max(1);
-                }
+                n.expire_timeout = (b.clock.left(now).as_millis() as i32).max(1);
                 held.push(n);
             }
             item => closed.push(item.clone()),
@@ -582,7 +580,7 @@ pub(super) fn new_balloon(state: &mut State, item: Item) -> Option<Balloon> {
     let target = state.target_at(Some(&output));
     let ms = match &item {
         Item::Note(n) => clock_ms(n),
-        Item::Burst(_) => Some(DEFAULT_MS),
+        Item::Burst(_) => DEFAULT_MS,
     };
     let now = Instant::now();
     let e = &state.config.effects;

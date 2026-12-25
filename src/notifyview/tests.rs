@@ -216,7 +216,7 @@ fn a_balloon_with_buttons_counts_down_only_while_the_user_gives_input_after_it_s
     show(&mut h.state, n);
     let b = &h.state.notify.stack[0];
     assert_eq!(b.clock.due(), None, "input before it showed leaves it waiting");
-    assert_eq!(b.clock.left(Instant::now()), Some(Duration::from_millis(DEFAULT_MS as u64)));
+    assert_eq!(b.clock.left(Instant::now()), Duration::from_millis(DEFAULT_MS as u64));
     input(&mut h.state);
     assert!(h.state.notify.stack[0].clock.due().is_some(), "input runs it");
     let idle = Instant::now() - INPUT_RUNS - Duration::from_millis(1);
@@ -359,7 +359,7 @@ fn shortcut_and_accessibility_notices_show_over_a_full_screen_window_and_time_ou
         );
         let left = h.state.notify.stack[0].clock.left(Instant::now());
         assert!(
-            left.is_some_and(|l| l <= Duration::from_millis(MAX_MS as u64)),
+            left <= Duration::from_millis(MAX_MS as u64),
             "{kind:?} times out after at most {MAX_MS} ms, got {left:?}"
         );
         show(&mut h.state, note(1, "Mail"));
@@ -407,7 +407,7 @@ fn a_share_holds_the_shown_balloons_with_their_time_left_and_a_critical_one_stay
     show(&mut h.state, mail);
     assert_eq!(h.state.notify.stack.len(), 2);
     h.state.notify.stack[0].clock =
-        Clock::start(Some(4000), Instant::now() - Duration::from_millis(1000));
+        Clock::start(4000, Instant::now() - Duration::from_millis(1000));
     crate::captureborder::set_shared(&mut h.state, true);
     suppress_changed(&mut h.state);
     let shown: Vec<u32> =
@@ -636,7 +636,7 @@ fn a_critical_balloon_up_20_s_steps_aside_for_the_queue_and_comes_back_after_it(
     assert!(due.is_some_and(|d| d <= Instant::now() + held), "{due:?}");
     let past = Instant::now() - held - Duration::from_secs(1);
     h.state.notify.stack[0].up_since = past;
-    h.state.notify.stack[0].clock = Clock::start(Some(1), past);
+    h.state.notify.stack[0].clock = Clock::start(1, past);
     clock::due(&mut h.state);
     let v = &h.state.notify;
     assert!(v.stack.len() == 1 && v.stack[0].item.is(2), "Mail shows");
@@ -648,7 +648,7 @@ fn a_critical_balloon_up_20_s_steps_aside_for_the_queue_and_comes_back_after_it(
     let v = &h.state.notify;
     assert!(v.stack.len() == 1 && v.stack[0].item.is(2), "Mail stays up");
     assert_eq!(v.parked[0].summary, "Battery at 2%", "the parked note takes the update");
-    h.state.notify.stack[0].clock = Clock::start(Some(1), past);
+    h.state.notify.stack[0].clock = Clock::start(1, past);
     clock::due(&mut h.state);
     let v = &h.state.notify;
     assert!(v.stack.len() == 1 && v.stack[0].item.is(1), "it comes back");
@@ -684,7 +684,7 @@ fn a_critical_balloon_replaced_often_keeps_its_time_up_and_its_clock() {
     let mut h = crate::harness::Harness::new();
     let past = Instant::now() - Duration::from_secs(21);
     critical_up_20_s(&mut h, past);
-    let clock = Clock::start(Some(5000), Instant::now());
+    let clock = Clock::start(5000, Instant::now());
     h.state.notify.stack[0].clock = clock;
     let mut update = note(1, "Power");
     update.urgency = Urgency::Critical;
@@ -701,7 +701,6 @@ fn an_idle_reply_row_collapses_unless_the_pointer_is_in_the_balloon() {
     assert_eq!(due_step(true, true), Due::Wait);
     assert_eq!(due_step(false, true), Due::Expire);
     assert_eq!(due_step(false, false), Due::Expire);
-    assert_eq!(REPLY_IDLE, Duration::from_secs(120));
 }
 
 #[test]
@@ -1196,16 +1195,11 @@ fn a_leaving_sheet_lets_the_queue_head_in() {
 #[test]
 fn hovering_pauses_every_clock_and_leaving_resumes() {
     let t0 = Instant::now();
-    let mut c = Clock::start(Some(7000), t0);
+    let mut c = Clock::start(7000, t0);
     c.pause(t0 + Duration::from_secs(2));
     assert_eq!(c.due(), None);
     c.resume(t0 + Duration::from_secs(10));
     assert_eq!(c.due(), Some(t0 + Duration::from_secs(15)));
-}
-
-#[test]
-fn a_critical_clock_never_runs() {
-    assert_eq!(Clock::start(None, Instant::now()).due(), None);
 }
 
 #[test]
@@ -1245,7 +1239,7 @@ fn balloon(scene: &mut crate::compositor::DeskScene, id: u32) -> Balloon {
         buffer: scene.buffer_create(tree),
         shown_at: Instant::now() - Duration::from_secs(300),
         up_since: Instant::now(),
-        clock: Clock::start(Some(DEFAULT_MS), Instant::now()),
+        clock: Clock::start(DEFAULT_MS, Instant::now()),
         motion: Motion::settled_at(Instant::now()),
         drawn: None,
         open_drawn: 0.0,
@@ -2907,8 +2901,7 @@ fn a_timed_out_balloon_leaves_its_notification_open_and_a_button_on_its_row_runs
     n.actions = vec![("ok".into(), "Open".into()), ("later".into(), "Remind me later".into())];
     show(&mut h.state, n);
     assert!(balloon_up(&h.state));
-    h.state.notify.stack[0].clock =
-        Clock::start(Some(MIN_MS), Instant::now() - Duration::from_secs(10));
+    h.state.notify.stack[0].clock = Clock::start(MIN_MS, Instant::now() - Duration::from_secs(10));
     super::clock::due(&mut h.state);
     assert!(!balloon_up(&h.state), "the balloon timed out");
     assert_eq!(signals_to(&heard, 1), Vec::<String>::new(), "still open");

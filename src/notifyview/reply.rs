@@ -6,16 +6,19 @@ use crate::dialogview::DialogKey;
 use crate::tray::TrayCommand;
 use crate::tray::notify::INLINE_REPLY;
 
-use super::clock::{rearm, reply_idle_ms, restart};
+use super::clock::{rearm, restart};
 use super::motion::leave;
 use super::paint::paint;
 use super::stack::{Item, insert, new_balloon, overflow};
-use super::{NotifyView, REASON_DISMISSED, cap, changed, clock_ms, close, drop_balloon, replying};
+use super::{
+    NotifyView, REASON_DISMISSED, REPLY_IDLE_MS, cap, changed, clock_ms, close, drop_balloon,
+    replying,
+};
 
-/// The reply row gets another `REPLY_IDLE`.
+/// The reply row gets another `REPLY_IDLE_MS`.
 pub(super) fn reply_touched(state: &mut State) {
     if let Some(i) = replying(&state.notify) {
-        restart(&mut state.notify, i, reply_idle_ms());
+        restart(&mut state.notify, i, REPLY_IDLE_MS);
         rearm(state);
     }
 }
@@ -65,7 +68,7 @@ fn expand(state: &mut State, i: usize, field: ReplyField) {
     if replies {
         let focused = field.focused;
         state.notify.stack[i].reply = Some(field);
-        restart(&mut state.notify, i, reply_idle_ms());
+        restart(&mut state.notify, i, REPLY_IDLE_MS);
         if focused {
             state.restart_caret();
         }
@@ -76,8 +79,8 @@ fn expand(state: &mut State, i: usize, field: ReplyField) {
 fn collapse(state: &mut State) -> Option<ReplyField> {
     let i = replying(&state.notify)?;
     let b = &mut state.notify.stack[i];
+    let ms = clock_ms(b.item.note()?);
     let field = b.reply.take()?;
-    let ms = b.item.note().and_then(clock_ms);
     restart(&mut state.notify, i, ms);
     paint(state);
     Some(field)
